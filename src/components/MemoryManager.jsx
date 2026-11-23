@@ -3,24 +3,28 @@ import { useAuth } from "../contexts/AuthContext";
 import { getMemoryProfile, saveMemoryProfile } from "../services/memoryService";
 
 const MEMORY_GROUPS = [
-  { title: "🎯 Goals", fields: ["goals"] },
+  { title: "Goals", icon: "✦", fields: ["goals"] },
   {
-    title: "📚 Current Focus",
+    title: "Current focus",
+    icon: "◉",
     fields: ["studyHabits", "learningPreferences"],
   },
   {
-    title: "🌱 Growth Areas",
+    title: "Growth areas",
+    icon: "↗",
     fields: ["personalChallenges", "hobbies"],
   },
   {
-    title: "🔥 Motivation",
+    title: "Motivation",
+    icon: "♡",
     fields: ["motivationSources", "dreams", "importantPeople"],
   },
   {
-    title: "🌙 Preferences",
+    title: "Preferences",
+    icon: "☼",
     fields: ["preferences", "lifestylePreferences"],
   },
-  { title: "About You", fields: ["name", "profession"] },
+  { title: "About you", icon: "☺", fields: ["name", "profession"] },
 ];
 
 const MEMORY_FIELD_LABELS = {
@@ -161,16 +165,35 @@ function MemoryManager() {
   const hasMemories = MEMORY_GROUPS.some(
     (group) => getMemoryItems(profile, group.fields).length > 0,
   );
+  const memoryCount = MEMORY_GROUPS.reduce(
+    (total, group) => total + getMemoryItems(profile, group.fields).length,
+    0,
+  );
 
   return (
     <section className="memory-management" aria-label="Saved memories">
+      <header className="memory-section-header">
+        <div>
+          <span className="memory-section-kicker">YOUR PROFILE</span>
+          <h2>What Sakhi remembers</h2>
+          <p>
+            These details help Sakhi make future conversations feel more
+            personal. You’re always in control.
+          </p>
+        </div>
+        <span className="memory-total">
+          <strong>{memoryCount}</strong>
+          <span>{memoryCount === 1 ? "memory" : "memories"}</span>
+        </span>
+      </header>
+
       {error ? (
-        <p className="journey-state" role="alert">
+        <p className="memory-notice memory-notice-error" role="alert">
           {error}
         </p>
       ) : null}
       {status ? (
-        <p className="journey-state" role="status">
+        <p className="memory-notice" role="status">
           {status}
         </p>
       ) : null}
@@ -184,8 +207,18 @@ function MemoryManager() {
             }
 
             return (
-              <section className="journey-card" key={group.title}>
-                <h3>{group.title}</h3>
+              <section className="journey-card memory-card" key={group.title}>
+                <header className="memory-card-header">
+                  <span className="memory-group-icon" aria-hidden="true">
+                    {group.icon}
+                  </span>
+                  <div className="memory-card-heading">
+                    <h3>{group.title}</h3>
+                    <span>
+                      {items.length} {items.length === 1 ? "detail" : "details"}
+                    </span>
+                  </div>
+                </header>
                 <ul className="memory-item-list">
                   {items.map((item) => {
                     const isEditing =
@@ -194,7 +227,10 @@ function MemoryManager() {
                     const label = MEMORY_FIELD_LABELS[item.field];
 
                     return (
-                      <li key={`${item.field}-${item.index}`}>
+                      <li
+                        className="memory-item"
+                        key={`${item.field}-${item.index}`}
+                      >
                         {isEditing ? (
                           <form
                             className="memory-edit-form"
@@ -217,6 +253,7 @@ function MemoryManager() {
                             </button>
                             <button
                               type="button"
+                              className="memory-edit-cancel"
                               onClick={() => setEditing(null)}
                               disabled={isSaving}
                             >
@@ -225,10 +262,13 @@ function MemoryManager() {
                           </form>
                         ) : (
                           <>
-                            <span>{item.text}</span>
+                            <span className="memory-item-text">
+                              {item.text}
+                            </span>
                             <div className="memory-item-actions">
                               <button
                                 type="button"
+                                className="memory-icon-button"
                                 onClick={() =>
                                   setEditing({
                                     field: item.field,
@@ -238,16 +278,23 @@ function MemoryManager() {
                                 }
                                 disabled={isSaving}
                                 aria-label={`Edit ${label}: ${item.text}`}
+                                title="Edit memory"
                               >
-                                Edit
+                                <svg viewBox="0 0 20 20" aria-hidden="true">
+                                  <path d="m13.8 3.8 2.4 2.4M4 16l3.5-.7L16 6.8a1.7 1.7 0 0 0-2.4-2.4l-8.5 8.5L4 16Z" />
+                                </svg>
                               </button>
                               <button
                                 type="button"
+                                className="memory-icon-button memory-delete-button"
                                 onClick={() => void handleDelete(item)}
                                 disabled={isSaving}
                                 aria-label={`Delete ${label}: ${item.text}`}
+                                title="Delete memory"
                               >
-                                Delete
+                                <svg viewBox="0 0 20 20" aria-hidden="true">
+                                  <path d="M4.5 6h11M8 6V4.5h4V6m2.5 0-.7 9.5h-7L6 6m3 3v4m2-4v4" />
+                                </svg>
                               </button>
                             </div>
                           </>
@@ -260,11 +307,18 @@ function MemoryManager() {
             );
           })
         ) : (
-          <div className="journey-empty">
-            <p>
-              Sakhi is still learning about you. Share something in chat and
-              she may save it here when it could help in future conversations.
-            </p>
+          <div className="journey-empty memory-empty-state">
+            <span className="memory-empty-art" aria-hidden="true">
+              ✿
+            </span>
+            <div>
+              <h3>Your story is just beginning</h3>
+              <p>
+                As you chat, Sakhi may remember helpful details about your
+                goals, interests, and preferences. They’ll show up here, and
+                you can change or remove them anytime.
+              </p>
+            </div>
           </div>
         )}
       </div>

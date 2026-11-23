@@ -118,7 +118,11 @@ function Chat() {
   const supportsVoiceOutput = Boolean(
     speechSynthesis && typeof window.SpeechSynthesisUtterance !== "undefined",
   );
-  const canSpeakReply = supportsVoiceOutput && speechVoicesReady;
+  const selectedSpeechVoice = supportsVoiceOutput
+    ? getPreferredVoice([...speechVoices, ...speechSynthesis.getVoices()])
+    : null;
+  const canSpeakReply =
+    supportsVoiceOutput && speechVoicesReady && Boolean(selectedSpeechVoice);
 
   const stopSpeech = useCallback((messageId) => {
     const currentMessageId = speakingMessageIdRef.current;
@@ -555,9 +559,7 @@ function Chat() {
 
   const startListening = () => {
     if (!supportsVoiceInput) {
-      window.alert(
-        "Voice input is not supported in this browser. Try Chrome or Edge, or type your message instead.",
-      );
+      setVoiceError("Voice input is unavailable here. You can type instead.");
       return;
     }
 
@@ -758,25 +760,25 @@ function Chat() {
         geminiProviderError &&
         caughtError?.status >= 500;
       const errorMessage = configError
-        ? "Sakhi’s Gemini service isn’t configured yet. Add the required server-side settings in Netlify and try again."
+        ? "Sakhi needs a little setup before she can reply. Please try again later."
         : authVerificationError
-          ? "Sakhi couldn’t verify your Firebase sign-in. Check the Firebase web API key and Identity Toolkit settings."
+          ? "Sakhi couldn’t verify your sign-in. Please sign in again and try once more."
           : authError
           ? "Please sign in again before sending a message."
           : rateLimitError
-            ? "Gemini is temporarily unavailable or its usage limit was reached. Please wait a moment and try again."
+            ? "Sakhi is a little busy right now. Please try again in a moment."
             : geminiServerError
-              ? `Google Gemini returned a server error (${caughtError.status}). Please retry shortly; this is not a missing-key error.`
+              ? "Sakhi is taking a little longer to respond than usual. Please try again in a moment."
               : geminiProviderError &&
                   (caughtError?.status === 400 || caughtError?.status === 403)
-                ? "Google Gemini rejected the request. Check that the API key is valid, the Gemini API is enabled, and the model is available."
+                ? "Sakhi couldn’t respond to that message just now. Please try again in a moment."
                 : invalidFunctionResponse
-                  ? "Sakhi’s server function returned an unexpected response. Check the Vite terminal for its error details."
+                  ? "Sakhi hit a small hiccup while replying. Please try again in a moment."
                   : functionError
-                    ? "Sakhi’s Gemini function encountered an error. Check the Vite terminal for its error details."
+                    ? "Sakhi hit a small hiccup while replying. Please try again in a moment."
           : emptyReplyError
-            ? "The AI model didn’t return a reply this time. Please try again."
-            : "I’m having trouble replying right now. Please try again in a moment.";
+            ? "I couldn’t find the right words just now. Please try again."
+            : "Sakhi is taking a moment to reply. Please try again soon.";
       setError(errorMessage);
       setMessages((currentMessages) => [
         ...currentMessages,
@@ -785,26 +787,26 @@ function Chat() {
           role: "assistant",
           persisted: false,
           content: configError
-            ? "Sakhi’s Gemini service needs to be configured before I can reply."
+            ? "I need a little setup before I can reply. Please try again later."
             : authVerificationError
-              ? "I couldn’t verify your sign-in with Firebase. Please check the server configuration."
+              ? "I couldn’t verify your sign-in. Please sign in again and try once more."
               : authError
               ? "Please sign in again, then send your message."
               : rateLimitError
-                ? "Gemini is temporarily busy or its usage limit was reached. Please try again in a little while."
+                ? "I’m a little busy right now. Please try again in a moment."
                 : geminiServerError
-                  ? "Google Gemini is temporarily returning a server error. Please try again shortly."
+                  ? "I’m taking a little longer to respond than usual. Please try again in a moment."
                   : geminiProviderError &&
                       (caughtError?.status === 400 ||
                         caughtError?.status === 403)
-                    ? "Google Gemini rejected this request. Please check its API key and model configuration."
+                    ? "I couldn’t respond to that message just now. Please try again in a moment."
                     : invalidFunctionResponse
-                      ? "Sakhi’s server function returned an unexpected response. Please check its terminal logs."
+                      ? "I hit a small hiccup while replying. Please try again in a moment."
                       : functionError
-                        ? "Sakhi’s Gemini function encountered an error. Please check its terminal logs."
+                        ? "I hit a small hiccup while replying. Please try again in a moment."
                       : emptyReplyError
-                        ? "The AI model didn’t return a reply this time. Please try again."
-                        : "I’m having a little trouble responding right now, so please try again in a moment.",
+                        ? "I couldn’t find the right words just now. Please try again."
+                        : "I’m taking a moment to reply. Please try again soon.",
         },
       ]);
       return false;
@@ -1277,8 +1279,16 @@ function Chat() {
                             onClick={() =>
                               speakReply(message.id, message.content)
                             }
-                            aria-label="Play Sakhi's reply aloud"
-                            title="Play reply aloud"
+                            aria-label={
+                              canSpeakReply
+                                ? "Play Sakhi's reply aloud"
+                                : "A supported spoken voice is unavailable"
+                            }
+                            title={
+                              canSpeakReply
+                                ? "Play reply aloud"
+                                : "No preferred speech voice is currently available"
+                            }
                             disabled={!canSpeakReply}
                           >
                             <svg
@@ -1384,16 +1394,27 @@ function Chat() {
                 type="button"
                 className={`voice-button ${isListening ? "is-active" : ""}`}
                 onClick={isListening ? stopListening : startListening}
-                disabled={isLoading}
+                disabled={isLoading || !supportsVoiceInput}
                 aria-label={
                   isListening
                     ? "Stop voice input"
-                    : "Start voice input in English (India)"
+                    : supportsVoiceInput
+                      ? "Start voice input in English (India)"
+                      : "Voice input unavailable"
+                }
+                title={
+                  supportsVoiceInput
+                    ? "Speak a message in English (India)"
+                    : "Voice input isn't available in this browser"
                 }
               >
                 {isListening ? "Stop voice" : "Voice"}
               </button>
-              <span className="message-action-status">English (India)</span>
+              <span className="message-action-status">
+                {supportsVoiceInput
+                  ? "English (India)"
+                  : "Voice input unavailable"}
+              </span>
               {voiceError ? (
                 <span className="status-text warning" role="status">
                   {voiceError}

@@ -8,8 +8,8 @@ Sakhi is an AI companion for supportive, personalized conversations. It can reme
 
 - **Google sign-in:** Firebase Authentication protects the chat from signed-out visitors.
 - **AI conversations:** Chat with Sakhi for emotional support, study motivation, career guidance, wellness check-ins, or general conversation.
-- **Voice input:** Speak a message using browser speech recognition in English (India) where supported.
-- **Spoken replies:** Sakhi prefers Google Hindi, then Microsoft Heera, then other recognized female browser voices. If no recognized female voice is available, Sakhi stays silent rather than using an unknown default voice.
+- **Voice input:** Speak messages in English (India).
+- **Spoken replies:** Listen to Sakhi with a voice selected from available device voices, prioritizing Google Hindi, Microsoft Heera, and other recognized female voices.
 - **Conversation history:** Create chats, switch between saved conversations, and delete conversations.
 - **Resume recent chat:** When returning, continue the most recently updated conversation or start a new chat from a dismissible prompt.
 - **Chat titles:** Sakhi creates a title locally from the first message in a new chat; users can rename chats from the sidebar.
@@ -18,8 +18,6 @@ Sakhi is an AI companion for supportive, personalized conversations. It can reme
 - **Personalized memory:** Sakhi can extract longer-term details, such as goals, interests, study habits, preferences, and important people. It stores these in the user's Firestore profile and uses them as relevant context in later chats.
 
 Memory extraction is only requested for messages that appear to share lasting personal details; greetings and temporary check-ins do not trigger the extra Gemini call. Chat titles are generated locally. Run `npm test` for conversation-style prompt checks and memory/title behavior tests. The style test cases define a small manual review set; actual model replies can vary and are not generated during tests.
-
-Voice input and spoken replies use browser speech APIs and depend on browser support and voices installed or available on each device. Voice names differ between desktop and mobile, and browsers do not reliably expose voice gender; Sakhi prioritizes Google Hindi and Heera, then checks several common female voice names. It does not use an unidentified device-default voice. If a browser provides no recognized female voice, spoken replies will be unavailable there; users can still read or type messages.
 
 - **Memory controls:** View, edit, or delete details Sakhi has automatically saved in My Journey. Sakhi continues to identify and add useful long-term memories from conversation.
 - **My Journey:** Manage your personal growth profile at `/journey` from the chat history sidebar. This page is available to signed-in users.
