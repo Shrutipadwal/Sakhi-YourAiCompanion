@@ -9,17 +9,20 @@ import {
   buildMemorySystemMessage,
 } from "./promptService";
 import { extractMemoryFromMessage } from "./memoryExtractionService";
-import { sendOpenRouterRequest } from "../api";
+import { shouldExtractMemoryFromMessage } from "./memoryEligibility";
+import { sendGeminiRequest } from "../api";
 import { fetchRecentConversationMessages } from "./messageService";
 
 export async function sendMessageWithMemory(
   uid,
   conversationId,
   latestUserMessage,
-  { excludeLatestAssistant = false } = {},
+  {
+    excludeLatestAssistant = false,
+    skipMemoryExtraction = false,
+  } = {},
 ) {
   const memoryProfile = await getMemoryProfile(uid);
-  console.log("Memory loaded", memoryProfile);
 
   const systemPrompt = buildAssistantSystemPrompt();
   const memoryMessage = buildMemorySystemMessage(memoryProfile);
@@ -35,11 +38,7 @@ export async function sendMessageWithMemory(
     recentHistory = recentHistory.slice(0, -1);
   }
 
-  console.log(
-    "Loaded recent history messages:",
-    recentHistory.length,
-    recentHistory,
-  );
+  console.log("Loaded recent history messages:", recentHistory.length);
 
   const lastHistoryMessage = recentHistory[recentHistory.length - 1];
   const latestUserIncluded =
@@ -63,32 +62,35 @@ export async function sendMessageWithMemory(
         ]),
   ];
 
-  console.log("OpenRouter request messages:", assistantRequestMessages);
+  console.log(
+    "Prepared Gemini request messages:",
+    assistantRequestMessages.length,
+  );
 
-  const assistantResponse = await sendOpenRouterRequest(
+  const assistantResponse = await sendGeminiRequest(
     assistantRequestMessages,
   );
   const assistantReply = assistantResponse.reply;
   console.log("Assistant response received");
 
-  let extractedMemory = {};
-  try {
-    extractedMemory = await extractMemoryFromMessage(
-      latestUserMessage,
-      memoryProfile,
-    );
-    console.log("Memory extracted", extractedMemory);
-  } catch (error) {
-    console.error("Memory extraction failed:", error);
-  }
+  if (
+    !skipMemoryExtraction &&
+    shouldExtractMemoryFromMessage(latestUserMessage)
+  ) {
+    try {
+      const extractedMemory = await extractMemoryFromMessage(
+        latestUserMessage,
+        memoryProfile,
+      );
+      const mergedMemory = mergeMemoryProfiles(memoryProfile, extractedMemory);
 
-  const mergedMemory = mergeMemoryProfiles(memoryProfile, extractedMemory);
-
-  if (!isMemoryProfileEqual(memoryProfile, mergedMemory)) {
-    await saveMemoryProfile(uid, mergedMemory);
-    console.log("Firestore updated", mergedMemory);
-  } else {
-    console.log("No memory changes detected");
+      if (!isMemoryProfileEqual(memoryProfile, mergedMemory)) {
+        await saveMemoryProfile(uid, mergedMemory);
+        console.log("Long-term memory updated");
+      }
+    } catch (error) {
+      console.error("Memory extraction failed:", error);
+    }
   }
 
   return assistantReply;

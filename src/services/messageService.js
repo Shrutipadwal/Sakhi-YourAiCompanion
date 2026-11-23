@@ -35,6 +35,7 @@ export async function fetchConversationMessages(uid, conversationId) {
     role: docItem.data().role,
     content: docItem.data().content,
     timestamp: docItem.data().timestamp,
+    feedback: docItem.data().feedback || null,
   }));
 }
 
@@ -56,6 +57,7 @@ export async function fetchRecentConversationMessages(
       role: docItem.data().role,
       content: docItem.data().content,
       timestamp: docItem.data().timestamp,
+      feedback: docItem.data().feedback || null,
     }))
     .reverse();
 

@@ -16,6 +16,7 @@ import {
   updateConversationMessage,
 } from "../services/messageService";
 import { generateConversationTitle } from "../services/conversationTitleService";
+import { getPreferredVoice } from "../services/voiceSelection";
 import {
   getLastCheckIn,
   getLastCheckInPromptDate,
@@ -40,17 +41,11 @@ const supportPillars = [
   "🎙️ Voice input and spoken replies",
 ];
 
-function getPreferredVoice(voices) {
-  const googleHindi = voices.find(
-    (voice) =>
-      /google/i.test(voice.name) &&
-      (/(hindi|हिन्दी|हिंदी)/i.test(voice.name) ||
-        voice.lang.toLowerCase().startsWith("hi")),
-  );
-  const heera = voices.find((voice) => /heera/i.test(voice.name));
-
-  return googleHindi || heera || null;
-}
+const REPLY_FEEDBACK = [
+  { value: "helpful", label: "Helpful" },
+  { value: "generic", label: "Too generic" },
+  { value: "repetitive", label: "Repetitive" },
+];
 
 function formatTime(timestamp) {
   if (!timestamp) {
@@ -97,7 +92,9 @@ function Chat() {
   const [editingConversationId, setEditingConversationId] = useState(null);
   const [conversationTitleDraft, setConversationTitleDraft] = useState("");
   const [retryingMessageId, setRetryingMessageId] = useState(null);
+  const [feedbackSavingId, setFeedbackSavingId] = useState(null);
   const [messageActionStatus, setMessageActionStatus] = useState({});
+  const [messageFeedbackStatus, setMessageFeedbackStatus] = useState({});
   const [isHistoryOpen, setIsHistoryOpen] = useState(
     () => !window.matchMedia("(max-width: 980px)").matches,
   );
@@ -108,14 +105,19 @@ function Chat() {
   const firstCheckInOptionRef = useRef(null);
   const messageInputRef = useRef(null);
   const speakingMessageIdRef = useRef(null);
+  const autoSpokenReplyRef = useRef(null);
 
   const SpeechRecognition = useMemo(
     () => window.SpeechRecognition || window.webkitSpeechRecognition || null,
     [],
   );
 
+  const speechSynthesis =
+    window.speechSynthesis || window.webkitSpeechSynthesis || null;
   const supportsVoiceInput = Boolean(SpeechRecognition);
-  const supportsVoiceOutput = "speechSynthesis" in window;
+  const supportsVoiceOutput = Boolean(
+    speechSynthesis && typeof window.SpeechSynthesisUtterance !== "undefined",
+  );
   const canSpeakReply = supportsVoiceOutput && speechVoicesReady;
 
   const stopSpeech = useCallback((messageId) => {
@@ -126,12 +128,12 @@ function Chat() {
 
     speakingMessageIdRef.current = null;
     setSpeakingMessageId(null);
+    speechSynthesis?.cancel();
     setMessageActionStatus((current) => ({
       ...current,
       [currentMessageId]: "",
     }));
-    window.speechSynthesis.cancel();
-  }, []);
+  }, [speechSynthesis]);
 
   const speakReply = useCallback(
     (messageId, content) => {
@@ -145,8 +147,21 @@ function Chat() {
         }));
         return;
       }
-      speakingMessageIdRef.current = null;
-      window.speechSynthesis.cancel();
+
+      const selectedVoice = getPreferredVoice([
+        ...speechVoices,
+        ...speechSynthesis.getVoices(),
+      ]);
+      if (!selectedVoice) {
+        setMessageActionStatus((current) => ({
+          ...current,
+          [messageId]:
+            "No recognized female voice is available. Check your device's speech settings.",
+        }));
+        return;
+      }
+
+      stopSpeech();
       speakingMessageIdRef.current = messageId;
       setSpeakingMessageId(messageId);
       setMessageActionStatus((current) => ({
@@ -154,54 +169,44 @@ function Chat() {
         [messageId]: "Playing reply",
       }));
 
-      const utterance = new SpeechSynthesisUtterance(content);
-      utterance.rate = 1;
-      utterance.pitch = 1;
-      const selectedVoice =
-        getPreferredVoice(speechVoices) ||
-        getPreferredVoice(window.speechSynthesis.getVoices());
-      if (selectedVoice) {
-        utterance.voice = selectedVoice;
-      }
-
-      utterance.onend = () => {
-        if (speakingMessageIdRef.current === messageId) {
-          speakingMessageIdRef.current = null;
-          setSpeakingMessageId(null);
-          setMessageActionStatus((current) => ({
-            ...current,
-            [messageId]: "",
-          }));
-        }
-      };
-      utterance.onerror = (speechError) => {
+      const finishSpeech = (status = "") => {
         if (speakingMessageIdRef.current !== messageId) {
           return;
         }
-
         speakingMessageIdRef.current = null;
         setSpeakingMessageId(null);
+        setMessageActionStatus((current) => ({
+          ...current,
+          [messageId]: status,
+        }));
+      };
+
+      const utterance = new window.SpeechSynthesisUtterance(content);
+      utterance.voice = selectedVoice;
+      utterance.rate = 1;
+      utterance.pitch = 1;
+      utterance.onend = () => finishSpeech();
+      utterance.onerror = (speechError) => {
         if (
           speechError.error === "canceled" ||
           speechError.error === "interrupted"
         ) {
-          setMessageActionStatus((current) => ({
-            ...current,
-            [messageId]: "",
-          }));
+          finishSpeech();
           return;
         }
 
-        console.error("Could not play assistant reply:", speechError);
-        setMessageActionStatus((current) => ({
-          ...current,
-          [messageId]: "Could not play voice reply",
-        }));
+        console.error("Could not play assistant reply:", speechError.error);
+        finishSpeech("Could not play voice reply");
       };
-
-      window.speechSynthesis.speak(utterance);
+      speechSynthesis.speak(utterance);
     },
-    [speechVoices, speechVoicesReady, supportsVoiceOutput],
+    [
+      speechSynthesis,
+      speechVoices,
+      speechVoicesReady,
+      stopSpeech,
+      supportsVoiceOutput,
+    ],
   );
 
   useEffect(() => {
@@ -210,7 +215,7 @@ function Chat() {
     }
 
     const updateVoices = (voicesChanged = false) => {
-      const voices = window.speechSynthesis.getVoices();
+      const voices = speechSynthesis.getVoices();
       setSpeechVoices(voices);
       if (voices.length > 0 || voicesChanged) {
         setSpeechVoicesReady(true);
@@ -219,18 +224,28 @@ function Chat() {
 
     updateVoices();
     const handleVoicesChanged = () => updateVoices(true);
-    window.speechSynthesis.addEventListener(
-      "voiceschanged",
-      handleVoicesChanged,
+    if (typeof speechSynthesis.addEventListener === "function") {
+      speechSynthesis.addEventListener("voiceschanged", handleVoicesChanged);
+    } else {
+      speechSynthesis.onvoiceschanged = handleVoicesChanged;
+    }
+    const readinessTimer = window.setTimeout(
+      () => updateVoices(true),
+      1200,
     );
 
     return () => {
-      window.speechSynthesis.removeEventListener(
-        "voiceschanged",
-        handleVoicesChanged,
-      );
+      window.clearTimeout(readinessTimer);
+      if (typeof speechSynthesis.removeEventListener === "function") {
+        speechSynthesis.removeEventListener(
+          "voiceschanged",
+          handleVoicesChanged,
+        );
+      } else if (speechSynthesis.onvoiceschanged === handleVoicesChanged) {
+        speechSynthesis.onvoiceschanged = null;
+      }
     };
-  }, [supportsVoiceOutput]);
+  }, [speechSynthesis, supportsVoiceOutput]);
 
   useEffect(() => {
     if (!user?.uid) {
@@ -313,6 +328,7 @@ function Chat() {
     );
     setMessages(storedMessages);
     setMessageActionStatus({});
+    setMessageFeedbackStatus({});
     return storedMessages;
   };
 
@@ -478,20 +494,47 @@ function Chat() {
       if (recognitionRef.current) {
         recognitionRef.current.stop();
       }
-
-      if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      speechSynthesis?.cancel();
     };
-  }, []);
+  }, [speechSynthesis]);
 
   useEffect(() => {
     if (!latestReply || !latestReplyMessageId || !supportsVoiceOutput) {
       return;
     }
+    if (!speechVoicesReady) {
+      return;
+    }
 
+    const availableVoices = [
+      ...speechVoices,
+      ...speechSynthesis.getVoices(),
+    ];
+    if (!getPreferredVoice(availableVoices)) {
+      speakReply(latestReplyMessageId, latestReply);
+      return;
+    }
+    if (
+      autoSpokenReplyRef.current?.messageId === latestReplyMessageId &&
+      autoSpokenReplyRef.current?.content === latestReply
+    ) {
+      return;
+    }
+
+    autoSpokenReplyRef.current = {
+      messageId: latestReplyMessageId,
+      content: latestReply,
+    };
     speakReply(latestReplyMessageId, latestReply);
-  }, [latestReply, latestReplyMessageId, speakReply, supportsVoiceOutput]);
+  }, [
+    latestReply,
+    latestReplyMessageId,
+    speakReply,
+    speechSynthesis,
+    speechVoices,
+    speechVoicesReady,
+    supportsVoiceOutput,
+  ]);
 
   const handleLogout = async () => {
     try {
@@ -588,7 +631,6 @@ function Chat() {
     if (!trimmedMessage || isLoading) {
       return false;
     }
-
     setIsLoading(true);
     setError("");
     setVoiceError("");
@@ -626,17 +668,26 @@ function Chat() {
         !currentConversation.title ||
         currentConversation.title === "New Chat"
       ) {
-        const newTitle = await generateConversationTitle(trimmedMessage);
-        await updateConversationTitle(user.uid, activeId, newTitle);
-        setActiveConversation((current) =>
-          current?.id === activeId ? { ...current, title: newTitle } : current,
-        );
-        setConversations((current) =>
-          current.map((item) =>
-            item.id === activeId ? { ...item, title: newTitle } : item,
-          ),
-        );
-        titleUpdated = true;
+        try {
+          const newTitle = generateConversationTitle(trimmedMessage);
+          await updateConversationTitle(user.uid, activeId, newTitle);
+          setActiveConversation((current) =>
+            current?.id === activeId
+              ? { ...current, title: newTitle }
+              : current,
+          );
+          setConversations((current) =>
+            current.map((item) =>
+              item.id === activeId ? { ...item, title: newTitle } : item,
+            ),
+          );
+          titleUpdated = true;
+        } catch (titleError) {
+          console.error(
+            "Could not save the local chat title; continuing without it:",
+            titleError,
+          );
+        }
       }
 
       const assistantReply = await sendMessageWithMemory(
@@ -682,20 +733,78 @@ function Chat() {
       }
       return true;
     } catch (caughtError) {
-      console.error("Chat request failed:", caughtError);
+      console.error("Chat request failed:", {
+        status: caughtError?.status,
+        code: caughtError?.code,
+        providerCode: caughtError?.providerCode,
+        message: caughtError?.message,
+      });
       setLatestReply("");
       setLatestReplyMessageId(null);
-      setError(
-        "I’m having trouble replying right now. Please try again in a moment.",
-      );
+      const rateLimitError = caughtError?.status === 429;
+      const emptyReplyError =
+        caughtError?.code === "EMPTY_ASSISTANT_CONTENT";
+      const authError = caughtError?.status === 401;
+      const configError =
+        caughtError?.code === "AI_SERVICE_NOT_CONFIGURED" ||
+        caughtError?.code === "INVALID_MODEL_CONFIGURATION";
+      const authVerificationError =
+        caughtError?.code === "AUTH_VERIFICATION_FAILED";
+      const geminiProviderError = caughtError?.code === "GEMINI_API_ERROR";
+      const invalidFunctionResponse =
+        caughtError?.code === "INVALID_FUNCTION_RESPONSE";
+      const functionError = caughtError?.code === "GEMINI_FUNCTION_ERROR";
+      const geminiServerError =
+        geminiProviderError &&
+        caughtError?.status >= 500;
+      const errorMessage = configError
+        ? "Sakhi’s Gemini service isn’t configured yet. Add the required server-side settings in Netlify and try again."
+        : authVerificationError
+          ? "Sakhi couldn’t verify your Firebase sign-in. Check the Firebase web API key and Identity Toolkit settings."
+          : authError
+          ? "Please sign in again before sending a message."
+          : rateLimitError
+            ? "Gemini is temporarily unavailable or its usage limit was reached. Please wait a moment and try again."
+            : geminiServerError
+              ? `Google Gemini returned a server error (${caughtError.status}). Please retry shortly; this is not a missing-key error.`
+              : geminiProviderError &&
+                  (caughtError?.status === 400 || caughtError?.status === 403)
+                ? "Google Gemini rejected the request. Check that the API key is valid, the Gemini API is enabled, and the model is available."
+                : invalidFunctionResponse
+                  ? "Sakhi’s server function returned an unexpected response. Check the Vite terminal for its error details."
+                  : functionError
+                    ? "Sakhi’s Gemini function encountered an error. Check the Vite terminal for its error details."
+          : emptyReplyError
+            ? "The AI model didn’t return a reply this time. Please try again."
+            : "I’m having trouble replying right now. Please try again in a moment.";
+      setError(errorMessage);
       setMessages((currentMessages) => [
         ...currentMessages,
         {
           id: Date.now() + 2,
           role: "assistant",
           persisted: false,
-          content:
-            "I’m having a little trouble responding right now, so please try again in a moment.",
+          content: configError
+            ? "Sakhi’s Gemini service needs to be configured before I can reply."
+            : authVerificationError
+              ? "I couldn’t verify your sign-in with Firebase. Please check the server configuration."
+              : authError
+              ? "Please sign in again, then send your message."
+              : rateLimitError
+                ? "Gemini is temporarily busy or its usage limit was reached. Please try again in a little while."
+                : geminiServerError
+                  ? "Google Gemini is temporarily returning a server error. Please try again shortly."
+                  : geminiProviderError &&
+                      (caughtError?.status === 400 ||
+                        caughtError?.status === 403)
+                    ? "Google Gemini rejected this request. Please check its API key and model configuration."
+                    : invalidFunctionResponse
+                      ? "Sakhi’s server function returned an unexpected response. Please check its terminal logs."
+                      : functionError
+                        ? "Sakhi’s Gemini function encountered an error. Please check its terminal logs."
+                      : emptyReplyError
+                        ? "The AI model didn’t return a reply this time. Please try again."
+                        : "I’m having a little trouble responding right now, so please try again in a moment.",
         },
       ]);
       return false;
@@ -765,6 +874,45 @@ function Chat() {
     }
   };
 
+  const handleMessageFeedback = async (message, value) => {
+    if (!activeConversation?.id || feedbackSavingId) {
+      return;
+    }
+
+    const feedback = message.feedback === value ? null : value;
+    setFeedbackSavingId(message.id);
+    setMessageFeedbackStatus((current) => ({
+      ...current,
+      [message.id]: "",
+    }));
+
+    try {
+      await updateConversationMessage(
+        user.uid,
+        activeConversation.id,
+        message.id,
+        { feedback },
+      );
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === message.id ? { ...item, feedback } : item,
+        ),
+      );
+      setMessageFeedbackStatus((current) => ({
+        ...current,
+        [message.id]: feedback ? "Feedback saved" : "Feedback removed",
+      }));
+    } catch (feedbackError) {
+      console.error("Could not save reply feedback:", feedbackError);
+      setMessageFeedbackStatus((current) => ({
+        ...current,
+        [message.id]: "Could not save feedback. Please try again.",
+      }));
+    } finally {
+      setFeedbackSavingId(null);
+    }
+  };
+
   const handleRetryMessage = async (message) => {
     const messageIndex = messages.findIndex((item) => item.id === message.id);
     const previousUserMessage = messages
@@ -784,17 +932,22 @@ function Chat() {
         user.uid,
         activeConversation.id,
         previousUserMessage.content,
-        { excludeLatestAssistant: true },
+        {
+          excludeLatestAssistant: true,
+          skipMemoryExtraction: true,
+        },
       );
       await updateConversationMessage(
         user.uid,
         activeConversation.id,
         message.id,
-        { content: assistantReply },
+        { content: assistantReply, feedback: null },
       );
       setMessages((current) =>
         current.map((item) =>
-          item.id === message.id ? { ...item, content: assistantReply } : item,
+          item.id === message.id
+            ? { ...item, content: assistantReply, feedback: null }
+            : item,
         ),
       );
       setLatestReply(assistantReply);
@@ -1171,6 +1324,39 @@ function Chat() {
                             </button>
                           ) : null}
                         </div>
+                        <div
+                          className="message-feedback"
+                          aria-label="Rate Sakhi's reply"
+                        >
+                          <span>Was this reply useful?</span>
+                          {REPLY_FEEDBACK.map((option) => (
+                            <button
+                              key={option.value}
+                              type="button"
+                              className={
+                                message.feedback === option.value
+                                  ? "is-selected"
+                                  : ""
+                              }
+                              aria-label={`${option.label} feedback for Sakhi's reply`}
+                              aria-pressed={message.feedback === option.value}
+                              disabled={
+                                feedbackSavingId !== null ||
+                                message.persisted === false
+                              }
+                              onClick={() =>
+                                handleMessageFeedback(message, option.value)
+                              }
+                            >
+                              {option.label}
+                            </button>
+                          ))}
+                        </div>
+                        {messageFeedbackStatus[message.id] ? (
+                          <span className="message-action-status" role="status">
+                            {messageFeedbackStatus[message.id]}
+                          </span>
+                        ) : null}
                         {messageActionStatus[message.id] ? (
                           <span className="message-action-status" role="status">
                             {messageActionStatus[message.id]}
@@ -1202,11 +1388,12 @@ function Chat() {
                 aria-label={
                   isListening
                     ? "Stop voice input"
-                    : "Start voice input in Indian English"
+                    : "Start voice input in English (India)"
                 }
               >
                 {isListening ? "Stop voice" : "Voice"}
               </button>
+              <span className="message-action-status">English (India)</span>
               {voiceError ? (
                 <span className="status-text warning" role="status">
                   {voiceError}
