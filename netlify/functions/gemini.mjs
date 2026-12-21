@@ -5,6 +5,12 @@ const MAX_REQUEST_SIZE = 50_000;
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_LENGTH = 12_000;
 const MAX_TOTAL_MESSAGE_LENGTH = 40_000;
+const GEMINI_MAX_ATTEMPTS = 2;
+const GEMINI_RETRY_DELAY_MS = 500;
+const GEMINI_FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+];
 
 function jsonResponse(status, payload) {
   return new Response(JSON.stringify(payload), {
@@ -83,6 +89,46 @@ async function verifyFirebaseIdToken(idToken, apiKey) {
 
   const result = await response.json();
   return Array.isArray(result.users) && result.users.length > 0;
+}
+
+async function fetchGemini(modelCandidates, options) {
+  let lastResponse;
+  let lastError;
+
+  for (const model of modelCandidates) {
+    const url = `${GEMINI_API_URL}/${model}:generateContent`;
+
+    for (let attempt = 1; attempt <= GEMINI_MAX_ATTEMPTS; attempt += 1) {
+      try {
+        lastResponse = await fetch(url, options);
+        if (lastResponse.ok) {
+          return lastResponse;
+        }
+        if (lastResponse.status === 503 && attempt < GEMINI_MAX_ATTEMPTS) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, GEMINI_RETRY_DELAY_MS * attempt),
+          );
+          continue;
+        }
+        if (
+          lastResponse.status === 503 ||
+          lastResponse.status === 429
+        ) {
+          break;
+        }
+        return lastResponse;
+      } catch (error) {
+        lastError = error;
+        break;
+      }
+    }
+  }
+
+  if (!lastResponse && lastError) {
+    throw lastError;
+  }
+
+  return lastResponse;
 }
 
 async function handleGeminiRequest(request) {
@@ -187,18 +233,25 @@ async function handleGeminiRequest(request) {
     generationConfig.responseMimeType = "application/json";
   }
 
-  const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
-  if (!/^[a-zA-Z0-9._-]+$/.test(model)) {
+  const configuredModel =
+    process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  if (!/^[a-zA-Z0-9._-]+$/.test(configuredModel)) {
     return jsonResponse(500, {
       code: "INVALID_MODEL_CONFIGURATION",
       message: "The configured Gemini model name is invalid.",
     });
   }
-
+  const modelCandidates = [
+    configuredModel,
+    ...GEMINI_FALLBACK_MODELS,
+  ].filter(
+    (model, index, models) =>
+      /^[a-zA-Z0-9._-]+$/.test(model) && models.indexOf(model) === index,
+  );
   let geminiResponse;
   try {
-    geminiResponse = await fetch(
-      `${GEMINI_API_URL}/${model}:generateContent`,
+    geminiResponse = await fetchGemini(
+      modelCandidates,
       {
         method: "POST",
         headers: {

@@ -18,8 +18,6 @@ import {
 import { generateConversationTitle } from "../services/conversationTitleService";
 import { getPreferredVoice } from "../services/voiceSelection";
 import {
-  getLastCheckIn,
-  getLastCheckInPromptDate,
   setLastCheckIn,
   setLastCheckInPromptDate,
 } from "../services/checkinService";
@@ -256,40 +254,8 @@ function Chat() {
       return undefined;
     }
 
-    let isActive = true;
-    const refreshDailyCheckIn = async () => {
-      try {
-        const [lastCheckIn, lastPromptDate] = await Promise.all([
-          getLastCheckIn(user.uid),
-          getLastCheckInPromptDate(user.uid),
-        ]);
-        if (isActive) {
-          const lastShownDate = lastPromptDate || lastCheckIn;
-          setShowDailyCheckIn(lastShownDate !== getLocalDayString());
-        }
-      } catch (checkInError) {
-        console.error("Failed to load daily check-in:", checkInError);
-        if (isActive) {
-          setError(
-            "Unable to load today's check-in. You can still chat as usual.",
-          );
-        }
-      }
-    };
-    const now = new Date();
-    const nextDay = new Date(now);
-    nextDay.setHours(24, 0, 0, 50);
-    const midnightRefresh = window.setTimeout(
-      refreshDailyCheckIn,
-      nextDay.getTime() - now.getTime(),
-    );
-    void refreshDailyCheckIn();
-
-    return () => {
-      isActive = false;
-      window.clearTimeout(midnightRefresh);
-    };
-  }, [user]);
+    setShowDailyCheckIn(true);
+  }, [user?.uid]);
 
   useEffect(() => {
     if (!showDailyCheckIn) {
@@ -822,6 +788,8 @@ function Chat() {
   };
 
   const handleDailyCheckIn = async (mood) => {
+    setShowDailyCheckIn(false);
+    setError("");
     setIsCheckInSubmitting(true);
     const sent = await sendUserMessage(
       `I’d like to check in today. I’m feeling ${mood.toLowerCase()}.`,
@@ -830,7 +798,6 @@ function Chat() {
     if (sent) {
       try {
         await setLastCheckIn(user.uid, getLocalDayString());
-        setShowDailyCheckIn(false);
       } catch (checkInError) {
         console.error("Failed to save daily check-in:", checkInError);
         setError(

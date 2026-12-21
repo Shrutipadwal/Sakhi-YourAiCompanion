@@ -66,14 +66,14 @@ Memory extraction is only requested for messages that appear to share lasting pe
    VITE_FIREBASE_APP_ID=your_firebase_app_id
    FIREBASE_WEB_API_KEY=copy_the_value_of_VITE_FIREBASE_API_KEY
    GEMINI_API_KEY=your_google_ai_studio_api_key
-   GEMINI_MODEL=gemini-3.8-flash
+   GEMINI_MODEL=gemini-3.5-flash-lite
    ```
 
    `FIREBASE_WEB_API_KEY` is used by the server function to verify Firebase sign-in tokens; copy its value from `VITE_FIREBASE_API_KEY`. `GEMINI_API_KEY` is a private server-side key. Do not prefix it with `VITE_`.
 
    Run `npm run dev` to start the Vite app with local Netlify Function support. The Gemini key is read by the server function and is not included in the browser build.
 
-   For Netlify, add `GEMINI_API_KEY` and `FIREBASE_WEB_API_KEY` as environment variables available to **Functions**, then redeploy. `GEMINI_MODEL` is optional; the default is `gemini-3.8-flash`. Gemini quotas and pricing depend on your Google AI Studio account. `VITE_FIREBASE_MEASUREMENT_ID` is optional and is not used by the current app functionality.
+   For Netlify, add `GEMINI_API_KEY` and `FIREBASE_WEB_API_KEY` as environment variables available to **Functions**, then redeploy. `GEMINI_MODEL` is optional; the default is `gemini-3.5-flash-lite`. Gemini quotas and pricing depend on your Google AI Studio account. `VITE_FIREBASE_MEASUREMENT_ID` is optional and is not used by the current app functionality.
 
 4. Start the development server:
 
