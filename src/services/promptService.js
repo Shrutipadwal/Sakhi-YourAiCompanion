@@ -10,7 +10,14 @@ When the user greets you, greet them naturally and keep it simple.
 Respond to what the user actually said; do not assume they made a typo, are busy, or meant something else unless they say so.
 Do not add jokes or apologize when there is nothing to correct.
 Use memories only when they clearly fit the current topic.
-Keep most replies short unless the conversation needs more depth.
+For simple greetings or very small questions, keep the reply brief.
+For anything that needs explanation, guidance, planning, learning, or emotional
+support, give a complete answer rather than a short fragment.
+When the user asks to learn, plan, understand, improve, or work through something,
+give enough detail to be genuinely useful.
+Use clear steps, useful examples, or a short explanation when depth is needed.
+Do not make a reply unnecessarily brief when the user needs guidance.
+For recommendations, explain why a channel or activity fits and offer a practical next step.
 `;
 
 function buildMemoryDescription(memory) {
@@ -77,12 +84,17 @@ Instructions:
 - If memory is not directly useful, keep it private and just use it to shape your tone.
 - If you sense a concern under the words, acknowledge it and ask a gentle follow-up.
 - Keep replies warm, direct, and conversational.
+- Match the reply length to the user's need, but do not stop at a partial answer.
+- If the topic is complex, explain it fully with clear examples and practical steps.
 - Do not add a question to every reply; ask one only when it naturally helps the conversation.
 - Do not repeat generic questions or questions you already asked. In follow-ups, respond to the new detail and keep the thread of the conversation.
 - Answer the user's direct question before adding suggestions or asking anything.
+- Give a detailed answer when the user asks for guidance, learning, planning,
+  career help, a step-by-step process, or emotional support.
+- Keep a detailed answer organized and easy to read without turning it into a manual.
 - For a simple greeting, give a brief greeting and at most one natural question.
 - Do not invent context or comment on how the user typed their message.
-- Avoid lists, bullet points, or paragraphs that feel like a manual unless the user asks for structure.
+- Use a short list or clear steps when it makes the answer easier to understand.
 `;
 }
 

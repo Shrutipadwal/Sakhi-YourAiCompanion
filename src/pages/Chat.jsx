@@ -17,6 +17,7 @@ import {
 } from "../services/messageService";
 import { generateConversationTitle } from "../services/conversationTitleService";
 import { getPreferredVoice } from "../services/voiceSelection";
+import { splitTextWithUrls } from "../services/linkifyService";
 import {
   setLastCheckIn,
   setLastCheckInPromptDate,
@@ -38,6 +39,24 @@ const supportPillars = [
   "💬 Conversational AI support",
   "🎙️ Voice input and spoken replies",
 ];
+
+function ClickableMessage({ text }) {
+  return splitTextWithUrls(text).map((part, index) =>
+    part.type === "url" ? (
+      <a
+        key={`${part.url}-${index}`}
+        className="bubble-link"
+        href={part.url}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {part.text}
+      </a>
+    ) : (
+      <span key={`text-${index}`}>{part.text}</span>
+    ),
+  );
+}
 
 const REPLY_FEEDBACK = [
   { value: "helpful", label: "Helpful" },
@@ -1228,7 +1247,9 @@ function Chat() {
                     {message.role === "user" ? "You" : "Sakhi"}
                   </div>
                   <div className="message-body">
-                    <div className="bubble-content">{message.content}</div>
+                    <div className="bubble-content">
+                      <ClickableMessage text={message.content} />
+                    </div>
                     {message.role === "assistant" &&
                     message.persisted !== false ? (
                       <div className="assistant-message-actions">

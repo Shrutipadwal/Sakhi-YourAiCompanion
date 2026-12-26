@@ -9,12 +9,13 @@ test("retries a transient Gemini 503 response", async () => {
   const originalFirebaseApiKey = process.env.FIREBASE_WEB_API_KEY;
   const originalModel = process.env.GEMINI_MODEL;
   let fetchCount = 0;
+  let geminiRequestBody;
 
   process.env.GEMINI_API_KEY = "test-gemini-key";
   process.env.FIREBASE_WEB_API_KEY = "test-firebase-key";
   process.env.GEMINI_MODEL = "gemini-3.6-flash";
 
-  global.fetch = async () => {
+  global.fetch = async (_url, options) => {
     fetchCount += 1;
     if (fetchCount === 1) {
       return new Response(JSON.stringify({ users: [{}] }), {
@@ -23,6 +24,7 @@ test("retries a transient Gemini 503 response", async () => {
       });
     }
     if (fetchCount === 2 || fetchCount === 3) {
+      geminiRequestBody = JSON.parse(options.body);
       return new Response(JSON.stringify({ error: { status: "UNAVAILABLE" } }), {
         status: 503,
         headers: { "Content-Type": "application/json" },
@@ -64,6 +66,7 @@ test("retries a transient Gemini 503 response", async () => {
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { reply: "Hello!" });
     assert.equal(fetchCount, 4);
+    assert.equal(geminiRequestBody.generationConfig.maxOutputTokens, 1024);
   } finally {
     global.fetch = originalFetch;
     process.env.GEMINI_API_KEY = originalGeminiApiKey;

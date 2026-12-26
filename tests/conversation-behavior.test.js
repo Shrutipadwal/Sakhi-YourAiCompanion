@@ -7,6 +7,11 @@ import {
   COMPANION_SYSTEM_PROMPT,
 } from "../src/services/promptService.js";
 import { getPreferredVoice } from "../src/services/voiceSelection.js";
+import {
+  buildRecommendationSystemMessage,
+  detectRecommendationCategory,
+} from "../src/services/recommendationService.js";
+import { splitTextWithUrls } from "../src/services/linkifyService.js";
 
 const styleChats = [
   {
@@ -93,8 +98,73 @@ test("persona prompt protects against assumptions and repetitive questions", () 
   assert.match(prompt, /Answer the user's direct question/i);
 });
 
+test("persona prompt allows detailed guidance when the user needs it", () => {
+  const prompt = buildAssistantSystemPrompt();
+
+  assert.match(prompt, /give enough detail to be genuinely useful/i);
+  assert.match(prompt, /Give a detailed answer when the user asks/i);
+  assert.match(prompt, /complete answer rather than a short fragment/i);
+  assert.match(prompt, /do not stop at a partial answer/i);
+});
+
 test("Sakhi replies in English unless the user asks for another language", () => {
   assert.match(buildAssistantSystemPrompt(), /Reply in English by default/);
+});
+
+test("recommendations recognize common user interests and needs", () => {
+  assert.equal(
+    detectRecommendationCategory(
+      "I want to learn project management.",
+    )?.id,
+    "project-management",
+  );
+  assert.equal(
+    detectRecommendationCategory("I like makeup tutorials.")?.id,
+    "makeup",
+  );
+  assert.equal(
+    detectRecommendationCategory("I am going through a breakup.")?.id,
+    "breakup",
+  );
+  assert.equal(
+    detectRecommendationCategory("I feel depressed today.")?.id,
+    "mental-wellness",
+  );
+  assert.equal(
+    detectRecommendationCategory("I want to die.")?.id,
+    "mental-wellness",
+  );
+  assert.equal(detectRecommendationCategory("Hi Sakhi"), null);
+});
+
+test("recommendation context uses curated links and practical activities", () => {
+  const context = buildRecommendationSystemMessage(
+    "I want to learn project management.",
+  );
+
+  assert.match(context, /Adriana Girdler/);
+  assert.match(context, /https:\/\/www\.youtube\.com\/@adrianagirdler/);
+  assert.match(context, /Create a simple project plan/);
+  assert.match(context, /Do not invent or change YouTube links/i);
+
+  const crisisContext = buildRecommendationSystemMessage("I want to die.");
+  assert.match(crisisContext, /local emergency services or a crisis service/i);
+});
+
+test("plain URLs are split into clickable link parts", () => {
+  const parts = splitTextWithUrls(
+    "Try https://www.youtube.com/@adrianagirdler for project management.",
+  );
+
+  assert.deepEqual(parts, [
+    { type: "text", text: "Try " },
+    {
+      type: "url",
+      text: "https://www.youtube.com/@adrianagirdler",
+      url: "https://www.youtube.com/@adrianagirdler",
+    },
+    { type: "text", text: " for project management." },
+  ]);
 });
 
 test("spoken voice fallback prefers Google Hindi, Heera, then female names", () => {

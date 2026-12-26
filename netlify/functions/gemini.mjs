@@ -7,6 +7,7 @@ const MAX_MESSAGE_LENGTH = 12_000;
 const MAX_TOTAL_MESSAGE_LENGTH = 40_000;
 const GEMINI_MAX_ATTEMPTS = 2;
 const GEMINI_RETRY_DELAY_MS = 500;
+const GEMINI_REQUEST_TIMEOUT_MS = 15_000;
 const GEMINI_FALLBACK_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
@@ -216,7 +217,7 @@ async function handleGeminiRequest(request) {
   const requestedTokens = Number(body.max_tokens);
   const maxOutputTokens = Number.isFinite(requestedTokens)
     ? Math.max(512, Math.min(2048, Math.floor(requestedTokens)))
-    : 512;
+    : 1024;
   const requestedTemperature = Number(body.temperature);
   const generationConfig = {
     maxOutputTokens,
@@ -265,7 +266,7 @@ async function handleGeminiRequest(request) {
           contents: conversation.contents,
           generationConfig,
         }),
-        signal: AbortSignal.timeout(45_000),
+        signal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS),
       },
     );
   } catch (error) {

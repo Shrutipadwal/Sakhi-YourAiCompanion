@@ -12,6 +12,7 @@ import { extractMemoryFromMessage } from "./memoryExtractionService";
 import { shouldExtractMemoryFromMessage } from "./memoryEligibility";
 import { sendGeminiRequest } from "../api";
 import { fetchRecentConversationMessages } from "./messageService";
+import { buildRecommendationSystemMessage } from "./recommendationService";
 
 export async function sendMessageWithMemory(
   uid,
@@ -44,10 +45,19 @@ export async function sendMessageWithMemory(
   const latestUserIncluded =
     lastHistoryMessage?.role === "user" &&
     lastHistoryMessage?.content === latestUserMessage;
+  const recommendationMessage = buildRecommendationSystemMessage(
+    [
+      ...recentHistory.map((message) => message.content),
+      ...(latestUserIncluded ? [] : [latestUserMessage]),
+    ].join("\n"),
+  );
 
   const assistantRequestMessages = [
     { role: "system", content: systemPrompt },
     { role: "system", content: memoryMessage },
+    ...(recommendationMessage
+      ? [{ role: "system", content: recommendationMessage }]
+      : []),
     ...recentHistory.map((message) => ({
       role: message.role,
       content: message.content,

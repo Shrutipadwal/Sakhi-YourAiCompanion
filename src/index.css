@@ -309,6 +309,20 @@ h1 {
   background: linear-gradient(135deg, #fff1eb 0%, #f9e8f4 100%);
 }
 
+.bubble-link {
+  color: #8b4f43;
+  font-weight: 650;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.bubble-link:hover,
+.bubble-link:focus-visible {
+  color: #5f3028;
+}
+
 .message-bubble.typing .bubble-content {
   font-style: italic;
   color: #8b6b61;
