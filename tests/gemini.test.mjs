@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import handler from "./gemini.mjs";
+import handler from "../netlify/functions/gemini.mjs";
 
 test("retries a transient Gemini 503 response", async () => {
   const originalFetch = global.fetch;
