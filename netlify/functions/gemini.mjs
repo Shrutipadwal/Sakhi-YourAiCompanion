@@ -7,6 +7,15 @@ const MAX_MESSAGE_LENGTH = 12_000;
 const MAX_TOTAL_MESSAGE_LENGTH = 40_000;
 const GEMINI_MAX_ATTEMPTS = 2;
 const GEMINI_RETRY_DELAY_MS = 500;
+// Netlify stops synchronous functions at 60 seconds, so the whole model
+// fallback chain has to finish before then, leaving room for the auth lookup.
+const GEMINI_TOTAL_TIMEOUT_MS = 45_000;
+const GEMINI_ATTEMPT_TIMEOUT_MS = 15_000;
+const GEMINI_RETRYABLE_STATUSES = new Set([500, 502, 503, 504]);
+// Gemini counts hidden thinking against the output limit, so a small limit can
+// be used up before any visible text is written.
+const MIN_OUTPUT_TOKENS = 1024;
+const MAX_OUTPUT_TOKENS = 2048;
 const GEMINI_FALLBACK_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
@@ -91,44 +100,133 @@ async function verifyFirebaseIdToken(idToken, apiKey) {
   return Array.isArray(result.users) && result.users.length > 0;
 }
 
-async function fetchGemini(modelCandidates, options) {
-  let lastResponse;
-  let lastError;
+function extractReply(result) {
+  return (result?.candidates?.[0]?.content?.parts || [])
+    .filter((part) => typeof part.text === "string" && !part.thought)
+    .map((part) => part.text)
+    .join("")
+    .trim();
+}
+
+function isBlocked(result) {
+  return (
+    Boolean(result?.promptFeedback?.blockReason) ||
+    ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"].includes(
+      result?.candidates?.[0]?.finishReason,
+    )
+  );
+}
+
+async function requestGeminiReply(model, options, timeoutMs) {
+  let response;
+  let responseText;
+  try {
+    response = await fetch(`${GEMINI_API_URL}/${model}:generateContent`, {
+      ...options,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    responseText = await response.text();
+  } catch (error) {
+    console.error("Gemini request failed:", { model, message: error.message });
+    return {
+      next: "model",
+      status: 503,
+      code: "GEMINI_UNAVAILABLE",
+      message: "Gemini is temporarily unavailable. Please try again.",
+    };
+  }
+
+  let result;
+  try {
+    result = JSON.parse(responseText);
+  } catch {
+    result = undefined;
+  }
+
+  if (!response.ok) {
+    const { status } = response;
+    const providerCode = result?.error?.status;
+    console.error("Gemini returned an error:", {
+      model,
+      status,
+      code: providerCode,
+    });
+    return {
+      // 404 means this model is unavailable, but another one may still work.
+      next: GEMINI_RETRYABLE_STATUSES.has(status)
+        ? "retry"
+        : status === 429 || status === 404
+          ? "model"
+          : "stop",
+      status,
+      code: "GEMINI_API_ERROR",
+      providerCode,
+      message:
+        status === 429
+          ? "Gemini is busy or its usage limit was reached. Please try again later."
+          : "Gemini could not complete the request.",
+    };
+  }
+
+  if (!result) {
+    console.error("Gemini returned invalid JSON:", { model });
+    return {
+      next: "model",
+      status: 502,
+      code: "INVALID_GEMINI_RESPONSE",
+      message: "Gemini returned an invalid response.",
+    };
+  }
+
+  const reply = extractReply(result);
+  if (!reply) {
+    console.error("Gemini returned no visible text:", {
+      model,
+      finishReason: result.candidates?.[0]?.finishReason,
+      blockReason: result.promptFeedback?.blockReason,
+    });
+    return {
+      next: isBlocked(result) ? "stop" : "model",
+      status: 502,
+      code: "EMPTY_ASSISTANT_CONTENT",
+      message: "Gemini did not return a text reply.",
+    };
+  }
+
+  return { reply };
+}
+
+async function generateReply(modelCandidates, options) {
+  const deadline = Date.now() + GEMINI_TOTAL_TIMEOUT_MS;
+  let outcome;
 
   for (const model of modelCandidates) {
-    const url = `${GEMINI_API_URL}/${model}:generateContent`;
-
     for (let attempt = 1; attempt <= GEMINI_MAX_ATTEMPTS; attempt += 1) {
-      try {
-        lastResponse = await fetch(url, options);
-        if (lastResponse.ok) {
-          return lastResponse;
-        }
-        if (lastResponse.status === 503 && attempt < GEMINI_MAX_ATTEMPTS) {
-          await new Promise((resolve) =>
-            setTimeout(resolve, GEMINI_RETRY_DELAY_MS * attempt),
-          );
-          continue;
-        }
-        if (
-          lastResponse.status === 503 ||
-          lastResponse.status === 429
-        ) {
-          break;
-        }
-        return lastResponse;
-      } catch (error) {
-        lastError = error;
+      const remainingMs = deadline - Date.now();
+      if (outcome && remainingMs < 1_000) {
+        return outcome;
+      }
+
+      outcome = await requestGeminiReply(
+        model,
+        options,
+        Math.min(GEMINI_ATTEMPT_TIMEOUT_MS, remainingMs),
+      );
+      if (outcome.reply || outcome.next === "stop") {
+        return outcome;
+      }
+      if (outcome.next === "model") {
         break;
+      }
+      if (attempt < GEMINI_MAX_ATTEMPTS) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, GEMINI_RETRY_DELAY_MS),
+        );
       }
     }
   }
 
-  if (!lastResponse && lastError) {
-    throw lastError;
-  }
-
-  return lastResponse;
+  return outcome;
 }
 
 async function handleGeminiRequest(request) {
@@ -213,10 +311,13 @@ async function handleGeminiRequest(request) {
     });
   }
 
-  const requestedTokens = Number(body.max_tokens);
+  const requestedTokens = Number(body.max_tokens ?? NaN);
   const maxOutputTokens = Number.isFinite(requestedTokens)
-    ? Math.max(512, Math.min(2048, Math.floor(requestedTokens)))
-    : 512;
+    ? Math.max(
+        MIN_OUTPUT_TOKENS,
+        Math.min(MAX_OUTPUT_TOKENS, Math.floor(requestedTokens)),
+      )
+    : MAX_OUTPUT_TOKENS;
   const requestedTemperature = Number(body.temperature);
   const generationConfig = {
     maxOutputTokens,
@@ -248,83 +349,27 @@ async function handleGeminiRequest(request) {
     (model, index, models) =>
       /^[a-zA-Z0-9._-]+$/.test(model) && models.indexOf(model) === index,
   );
-  let geminiResponse;
-  try {
-    geminiResponse = await fetchGemini(
-      modelCandidates,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": geminiApiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: conversation.systemInstruction }],
-          },
-          contents: conversation.contents,
-          generationConfig,
-        }),
-        signal: AbortSignal.timeout(45_000),
+  const outcome = await generateReply(modelCandidates, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": geminiApiKey,
+    },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: conversation.systemInstruction }],
       },
-    );
-  } catch (error) {
-    console.error("Gemini request failed:", error.message);
-    return jsonResponse(503, {
-      code: "GEMINI_UNAVAILABLE",
-      message: "Gemini is temporarily unavailable. Please try again.",
-    });
+      contents: conversation.contents,
+      generationConfig,
+    }),
+  });
+
+  if (!outcome.reply) {
+    const { status, code, providerCode, message } = outcome;
+    return jsonResponse(status, { code, providerCode, message });
   }
 
-  if (!geminiResponse.ok) {
-    let providerCode;
-    try {
-      const errorBody = await geminiResponse.json();
-      providerCode = errorBody?.error?.status;
-    } catch {
-      providerCode = undefined;
-    }
-    console.error("Gemini returned an error:", {
-      status: geminiResponse.status,
-      code: providerCode,
-    });
-    return jsonResponse(geminiResponse.status, {
-      code: "GEMINI_API_ERROR",
-      providerCode,
-      message:
-        geminiResponse.status === 429
-          ? "Gemini is busy or its usage limit was reached. Please try again later."
-          : "Gemini could not complete the request.",
-    });
-  }
-
-  let result;
-  try {
-    result = await geminiResponse.json();
-  } catch {
-    return jsonResponse(502, {
-      code: "INVALID_GEMINI_RESPONSE",
-      message: "Gemini returned an invalid response.",
-    });
-  }
-
-  const reply = (result?.candidates?.[0]?.content?.parts || [])
-    .filter((part) => typeof part.text === "string" && !part.thought)
-    .map((part) => part.text)
-    .join("")
-    .trim();
-
-  if (!reply) {
-    console.error("Gemini returned no visible text:", {
-      finishReason: result?.candidates?.[0]?.finishReason,
-    });
-    return jsonResponse(502, {
-      code: "EMPTY_ASSISTANT_CONTENT",
-      message: "Gemini did not return a text reply.",
-    });
-  }
-
-  return jsonResponse(200, { reply });
+  return jsonResponse(200, { reply: outcome.reply });
 }
 
 export default async function handler(request) {
