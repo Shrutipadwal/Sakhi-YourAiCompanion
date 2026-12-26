@@ -105,6 +105,10 @@ test("persona prompt allows detailed guidance when the user needs it", () => {
   assert.match(prompt, /Give a detailed answer when the user asks/i);
   assert.match(prompt, /complete answer rather than a short fragment/i);
   assert.match(prompt, /do not stop at a partial answer/i);
+  assert.match(prompt, /Use emojis occasionally/i);
+  assert.match(prompt, /Never explain, describe, or talk about an emoji/i);
+  assert.doesNotMatch(prompt, /Use a few well-placed emojis/i);
+  assert.doesNotMatch(prompt, /short paragraphs or a few clear bullets/i);
 });
 
 test("Sakhi replies in English unless the user asks for another language", () => {
